@@ -1,0 +1,70 @@
+stages:
+  - validate
+  - test
+  - build
+  - deploy
+
+default:
+  image: node:20-bookworm
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+
+variables:
+  NODE_ENV: "test"
+  PGLITE_IN_MEMORY: "true"
+  APP_ENCRYPTION_KEY: "ci-test-encryption-key-32-chars-minimum"
+  NOWPAYMENTS_IPN_SECRET: "ci-test-nowpayments-ipn-secret"
+
+before_script:
+  - npm ci --cache .npm --prefer-offline
+
+typecheck:
+  stage: validate
+  script:
+    - npm run lint
+
+unit_and_security_tests:
+  stage: test
+  needs: ["typecheck"]
+  script:
+    - npm test
+    - npm run test:security
+    - npm run test:telegram-drops
+    - npm run test:telegram-rewards
+
+build_production:
+  stage: build
+  needs: ["unit_and_security_tests"]
+  variables:
+    NODE_ENV: "production"
+  script:
+    - npm run build
+    - npm run build:bot
+  artifacts:
+    name: "nexuscc-dist-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - dist/
+    expire_in: 7 days
+
+deploy_production:
+  stage: deploy
+  needs: ["build_production"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"'
+  script:
+    - |
+      if [ -n "$VERCEL_TOKEN" ]; then
+        npx --yes vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+        npx --yes vercel build --prod --token="$VERCEL_TOKEN"
+        npx --yes vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      fi
+    - |
+      if [ -n "$DEPLOY_WEBHOOK_URL" ]; then
+        curl --fail --silent --show-error -X POST "$DEPLOY_WEBHOOK_URL" \
+          -H "Content-Type: application/json" \
+          -d "{\"commit\":\"$CI_COMMIT_SHA\",\"ref\":\"$CI_COMMIT_REF_NAME\"}"
+      fi

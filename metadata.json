@@ -1,0 +1,8 @@
+{
+  "name": "comicsCC",
+  "description": "- Digital marketplace for cards, accounts, digital goods, and instant delivery with wallet and crypto payments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
